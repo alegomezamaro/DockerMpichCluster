@@ -1,8 +1,9 @@
 #include <mpi.h>
-#include <stdio.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <time.h>
 
+// Función para inicializar matrices con valores aleatorios entre 1 y 10
 void inicializar_matrices(int *A, int *B, int N) {
     for (int i = 0; i < N * N; i++) {
         A[i] = (rand() % 10) + 1;
@@ -10,6 +11,7 @@ void inicializar_matrices(int *A, int *B, int N) {
     }
 }
 
+// Función que realiza la multiplicación de la porción asignada
 void multiplicar_porcion(int *local_A, int *B, int *local_C, int filas_locales, int N) {
     for (int i = 0; i < filas_locales; i++) {
         for (int j = 0; j < N; j++) {
@@ -22,48 +24,73 @@ void multiplicar_porcion(int *local_A, int *B, int *local_C, int filas_locales, 
 }
 
 int main(int argc, char** argv) {
-    MPI_Init(&argc, &argv);
-    int rank, size;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    int N = 1024; // Tamaño por defecto
+    double start, end;
 
-    int N = 1024; 
-    if (argc > 1) {
+    MPI_Init(&argc, &argv);
+    int world_rank, world_size;
+    MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &world_size);
+
+    // Control de argumentos por consola
+    if (argc >= 2) {
         N = atoi(argv[1]);
+        if (N <= 0 || N % 8 != 0) { 
+            if (world_rank == 0) {
+                printf("Oye!, el tamaño de la matriz (%d) debe ser mayor a 0 y múltiplo de 8!\n", N);
+            }
+            MPI_Finalize();
+            return 0;
+        }
     }
 
-    int filas_locales = N / size;
+    // Comprobación de divisibilidad para el reparto de carga
+    if (N % world_size != 0) {
+        if (world_rank == 0) {
+            printf("Error: La matriz (%d) no es divisible equitativamente entre los nodos (%d)\n", N, world_size);
+        }
+        MPI_Finalize();
+        return 0;
+    }
 
+    int filas_locales = N / world_size;
+
+    // Punteros para las matrices (linealizadas para memoria contigua)
     int *A = NULL;
-    int *B = (int*)malloc(N * N * sizeof(int));
     int *C = NULL;
+    int *B = (int*)malloc(N * N * sizeof(int));
     int *local_A = (int*)malloc(filas_locales * N * sizeof(int));
     int *local_C = (int*)malloc(filas_locales * N * sizeof(int));
 
-    if (rank == 0) {
+    // El nodo 0 reserva A y C completas y las inicializa
+    if (world_rank == 0) {
         A = (int*)malloc(N * N * sizeof(int));
         C = (int*)malloc(N * N * sizeof(int));
         srand(time(NULL));
         inicializar_matrices(A, B, N);
     }
 
-    double start_time, end_time;
-    
+    // Sincronizamos a todos los nodos antes de empezar el cronómetro
     MPI_Barrier(MPI_COMM_WORLD);
-    if (rank == 0) {
-        start_time = MPI_Wtime();
+    if (world_rank == 0) {
+        start = MPI_Wtime();
     }
 
+    // Repartimos datos: La matriz B va entera a todos, la A se corta en fragmentos
     MPI_Bcast(B, N * N, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Scatter(A, filas_locales * N, MPI_INT, local_A, filas_locales * N, MPI_INT, 0, MPI_COMM_WORLD);
 
+    // Cada nodo calcula su porción
     multiplicar_porcion(local_A, B, local_C, filas_locales, N);
 
+    // El nodo 0 recoge todos los resultados y los ensambla en C
     MPI_Gather(local_C, filas_locales * N, MPI_INT, C, filas_locales * N, MPI_INT, 0, MPI_COMM_WORLD);
 
-    if (rank == 0) {
-        end_time = MPI_Wtime();
-        printf("N: %d | Nodos/Procesos: %d | Tiempo: %f segundos\n", N, size, end_time - start_time);
+    // Detenemos el cronómetro y mostramos resultados
+    if (world_rank == 0) {
+        end = MPI_Wtime();
+        printf("Matriz: %dx%d | Nodos: %d | Tiempo: %f segundos\n", N, N, world_size, end - start);
+        
         free(A);
         free(C);
     }

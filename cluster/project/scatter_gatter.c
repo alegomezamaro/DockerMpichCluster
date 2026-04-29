@@ -7,6 +7,8 @@ int main(int argc, char** argv) {
 
     int *number;
     int *localNumber;
+    int vectorSize = 16;
+    double start, end;
 
     MPI_Init(NULL, NULL);
     int world_rank;
@@ -14,23 +16,38 @@ int main(int argc, char** argv) {
     int world_size;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
 
+    if(argc < 2){
+        printf("Oye!, dime el tamaño del vector\n");
+        MPI_Finalize();
+        return 0;
+    }
+    else{
+        vectorSize = atoi(argv[1]);
+        if(vectorSize <= 0 || vectorSize > 1024){
+            printf("Oye!, el tamaño del vector (%d) no nos vale! \n", vectorSize);
+            MPI_Finalize();
+            return 0;
+        }
+    }
 
 
-    if(16 % world_size !=0 || world_size == 0 || world_size > 16) {
+    if(vectorSize % world_size !=0 || world_size > vectorSize) {
         printf("Indivisible\n");
         MPI_Finalize();
         return 0;
     }
 
-    int count = 16/world_size;
+    int count = vectorSize/world_size;
 
-    number = (int*)malloc(16 * sizeof(int));
+    number = (int*)malloc(vectorSize * sizeof(int));
     localNumber = (int*)malloc(count * sizeof(int));
 
     if(world_rank == 0) {
-        for(int i = 0; i < 16; i++) {
+        for(int i = 0; i < vectorSize; i++) {
             number[i] = i;
-        }
+        }    
+        start = MPI_Wtime();
+
     }
 
     MPI_Scatter(number, count, MPI_INT, localNumber, count, MPI_INT, 0, MPI_COMM_WORLD);
@@ -45,28 +62,30 @@ int main(int argc, char** argv) {
         localNumber[j] = localNumber[j]*2;
 
         if(world_rank == 1) {
-            if(j < (count-1)){
-                printf("%d ", localNumber[j]);
-            }
-            else{
+            if(j == (count-1)){
                 printf("%d\n", localNumber[j]);
             }
+            else{
+                printf("%d ", localNumber[j]);
+            }
+
         }
     }
 
 
     MPI_Gather(localNumber, count, MPI_INT, number, count, MPI_INT, 0, MPI_COMM_WORLD);
-
     if(world_rank == 0) {
+        end = MPI_Wtime();
         printf("Soy el nodo %d, los numeros que recibi son: ", world_rank);
-        for(int k = 0; k < 16; k++) {
-            if(k < (16-1)){
+        for(int k = 0; k < vectorSize; k++) {
+            if(k < (vectorSize-1)){
                 printf("%d ", number[k]);
             }
             else{
                 printf("%d\n", number[k]);
             }
         }
+        printf("Hemos tardado %f segundos\n", end-start);
     }
 
     
