@@ -26,7 +26,9 @@ RUN mpicc -o broadcast broadcast.c
 
 RUN mpicc -o scatter_gatter scatter_gatter.c
 
-RUN mpicc -o mult_mat mult_mat.c
+RUN mpicc -o mult_mat_din mult_mat_din.c
+
+RUN mpicc -o mult_mat_est mult_mat_est.c
 # ####################
 # For Docker beginner:
 
